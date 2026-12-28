@@ -61,6 +61,104 @@ const AudioEngine = {
   rim(t)   { this._tone(t, 'square', 1050, null, 0.3, 0.035); this._noise(t, 0.05, 'highpass', 5000, 1, 0.25, 0.03); },
 };
 
+/* ================= MUSIQUE (piste de fond du mode jeu) ================= */
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+
+const Music = {
+  gain: null,
+
+  _bus() {
+    if (!this.gain) {
+      this.gain = AudioEngine.ctx.createGain();
+      this.gain.gain.value = 0.45;
+      this.gain.connect(AudioEngine.master);
+    }
+    return this.gain;
+  },
+
+  bass(t, freq) {
+    const o = AudioEngine.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = freq;
+    const f = AudioEngine.ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 420;
+    const g = AudioEngine.ctx.createGain();
+    g.gain.setValueAtTime(0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.connect(f); f.connect(g); g.connect(this._bus());
+    o.start(t); o.stop(t + 0.3);
+  },
+
+  chord(t, freqs) {
+    for (const fr of freqs) {
+      const o = AudioEngine.ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = fr;
+      const g = AudioEngine.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.22, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      o.connect(g); g.connect(this._bus());
+      o.start(t); o.stop(t + 0.6);
+    }
+  },
+
+  lead(t, midi) {
+    const o = AudioEngine.ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = mtof(midi);
+    const g = AudioEngine.ctx.createGain();
+    g.gain.setValueAtTime(0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g); g.connect(this._bus());
+    o.start(t); o.stop(t + 0.25);
+  },
+
+  // Progression Am – F – C – G, une grille par mesure, 8 mesures
+  schedule(startTime, spb) {
+    const roots = [55, 43.65, 65.41, 49]; // A1 F1 C2 G1
+    const chords = [
+      [220.0, 261.63, 329.63],  // Am
+      [174.61, 220.0, 261.63],  // F
+      [261.63, 329.63, 392.0],  // C
+      [196.0, 246.94, 293.66],  // G
+    ];
+    // mélodie (midi) sur les 4 dernières mesures : [beat, note]
+    const leadLine = {
+      4: [[0, 81], [0.5, 84], [1, 88], [1.5, 84], [2, 81], [2.5, 79], [3, 77], [3.5, 79]],
+      5: [[0, 81], [0.5, 84], [1, 88], [2, 86], [2.5, 84], [3, 81], [3.5, 77]],
+      6: [[0, 79], [0.5, 83], [1, 88], [1.5, 86], [2, 84], [2.5, 81], [3, 79], [3.5, 76]],
+      7: [[0, 77], [0.5, 81], [1, 84], [2, 86], [2.5, 88], [3, 86], [3.5, 84]],
+    };
+
+    // count-in : 4 clics
+    for (let i = 0; i < 4; i++) AudioEngine.rim(startTime - (4 - i) * spb);
+
+    for (let bar = 0; bar < Song.bars; bar++) {
+      const t0 = startTime + bar * 4 * spb;
+      const prog = bar % 4;
+      const root = roots[prog];
+      // batterie
+      AudioEngine.kick(t0); AudioEngine.kick(t0 + 2 * spb);
+      if (bar >= 4) AudioEngine.kick(t0 + 3.5 * spb);
+      AudioEngine.snare(t0 + spb); AudioEngine.snare(t0 + 3 * spb);
+      for (let e = 0; e < 8; e++) AudioEngine.hat(t0 + e * 0.5 * spb, false);
+      AudioEngine.hat(t0 + 3.5 * spb, true);
+      // basse en 8ths avec octaves
+      for (let e = 0; e < 8; e++) {
+        const f = (e === 2 || e === 6) ? root * 2 : root;
+        this.bass(t0 + e * 0.5 * spb, f);
+      }
+      // accords : temps 1 et contretemps
+      this.chord(t0, chords[prog]);
+      this.chord(t0 + 2.5 * spb, chords[prog]);
+      // mélodie
+      const line = leadLine[bar];
+      if (line) for (const [b, note] of line) this.lead(t0 + b * spb, note);
+    }
+  },
+};
+
 const PADS = [
   { name: 'KICK',    key: 'A', color: '#ff9f1c', play: t => AudioEngine.kick(t) },
   { name: 'SNARE',   key: 'S', color: '#ff4d8d', play: t => AudioEngine.snare(t) },
@@ -252,6 +350,7 @@ const Game = {
     this.leadIn = 4 * spb;
     this.startTime = AudioEngine.now() + this.leadIn;
     this.chart.forEach(n => { n.time = this.startTime + n.beat * spb; });
+    Music.schedule(this.startTime, spb);
     this.sceneBanner = AudioEngine.now();
     updateHud();
     showOverlay(false);
