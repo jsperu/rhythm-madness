@@ -61,7 +61,7 @@ const AudioEngine = {
   rim(t)   { this._tone(t, 'square', 1050, null, 0.3, 0.035); this._noise(t, 0.05, 'highpass', 5000, 1, 0.25, 0.03); },
 };
 
-/* ================= MUSIQUE (piste de fond du mode jeu) ================= */
+/* ================= MUSIQUE : « MINOU GROOVE » (composition originale) ================= */
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
 const Music = {
@@ -114,25 +114,25 @@ const Music = {
     o.start(t); o.stop(t + 0.25);
   },
 
-  // Progression Am – F – C – G, une grille par mesure, 8 mesures
+  // Progression I–V–vi–IV (C–G–Am–F), 8 mesures, funk avec swing sur les hi-hats
   schedule(startTime, spb) {
-    const roots = [55, 43.65, 65.41, 49]; // A1 F1 C2 G1
+    const roots  = [65.41, 49.0, 55.0, 43.65];   // C2 G1 A1 F1
     const chords = [
-      [220.0, 261.63, 329.63],  // Am
-      [174.61, 220.0, 261.63],  // F
-      [261.63, 329.63, 392.0],  // C
+      [261.63, 329.63, 392.0],   // C
       [196.0, 246.94, 293.66],  // G
+      [220.0, 261.63, 329.63],   // Am
+      [174.61, 220.0, 261.63],   // F
     ];
-    // mélodie (midi) sur les 4 dernières mesures : [beat, note]
+    // mélodie originale (midi) sur les 4 dernières mesures
     const leadLine = {
-      4: [[0, 81], [0.5, 84], [1, 88], [1.5, 84], [2, 81], [2.5, 79], [3, 77], [3.5, 79]],
-      5: [[0, 81], [0.5, 84], [1, 88], [2, 86], [2.5, 84], [3, 81], [3.5, 77]],
-      6: [[0, 79], [0.5, 83], [1, 88], [1.5, 86], [2, 84], [2.5, 81], [3, 79], [3.5, 76]],
-      7: [[0, 77], [0.5, 81], [1, 84], [2, 86], [2.5, 88], [3, 86], [3.5, 84]],
+      4: [[0,72],[0.5,76],[1,79],[1.5,76],[2,74],[2.5,72],[3,69],[3.5,67]],
+      5: [[0,71],[0.5,74],[1,77],[1.5,74],[2,72],[2.5,71],[3,67],[3.5,69]],
+      6: [[0,69],[0.5,72],[1,76],[1.5,72],[2,74],[2.5,76],[3,79],[3.5,76]],
+      7: [[0,65],[0.5,69],[1,72],[1.5,74],[2,76],[2.5,74],[3,72],[3.5,69]],
     };
+    const swing = off => off % 1 === 0.5 ? off + 0.16 : off; // croches swinguées
 
-    // count-in : 4 clics
-    for (let i = 0; i < 4; i++) AudioEngine.rim(startTime - (4 - i) * spb);
+    for (let i = 0; i < 4; i++) AudioEngine.rim(startTime - (4 - i) * spb); // count-in
 
     for (let bar = 0; bar < Song.bars; bar++) {
       const t0 = startTime + bar * 4 * spb;
@@ -142,9 +142,9 @@ const Music = {
       AudioEngine.kick(t0); AudioEngine.kick(t0 + 2 * spb);
       if (bar >= 4) AudioEngine.kick(t0 + 3.5 * spb);
       AudioEngine.snare(t0 + spb); AudioEngine.snare(t0 + 3 * spb);
-      for (let e = 0; e < 8; e++) AudioEngine.hat(t0 + e * 0.5 * spb, false);
-      AudioEngine.hat(t0 + 3.5 * spb, true);
-      // basse en 8ths avec octaves
+      for (let e = 0; e < 8; e++) AudioEngine.hat(t0 + swing(e * 0.5) * spb, false);
+      AudioEngine.hat(t0 + swing(3.5) * spb, true);
+      // basse en 8ths droites avec octaves
       for (let e = 0; e < 8; e++) {
         const f = (e === 2 || e === 6) ? root * 2 : root;
         this.bass(t0 + e * 0.5 * spb, f);
@@ -251,8 +251,8 @@ function flashPad(i) {
   setTimeout(() => el.classList.remove('hit'), 90);
 }
 
-function flashGameBtn(btn) {
-  const el = document.getElementById(btn === 0 ? 'gbtn1' : 'gbtn2');
+function flashGameBtn() {
+  const el = document.getElementById('gbtn1');
   if (!el) return;
   el.classList.add('pressed');
   setTimeout(() => el.classList.remove('pressed'), 90);
@@ -289,35 +289,22 @@ function renderSequencer() {
   });
 }
 
-/* ================= MODE JEU : MINI-SCÈNES ================= */
-const Song = { title: 'NÉON MINUIT', bpm: 104, bars: 8 };
+/* ================= MINI-JEU UNIQUE : « LE CHAT BATTEUR » ================= */
+const Song = { title: 'MINOU GROOVE', bpm: 112, bars: 8 };
 
-// Chaque scène dure 2 mesures. kind: every | backbeat | duo | offbeat
-const SCENES = [
-  { name: 'SCÈNE 1 · LE BONDISSANT',  kind: 'every',    bars: 2, btn: 0 },
-  { name: 'SCÈNE 2 · LE CLIGNOTANT',  kind: 'backbeat', bars: 2, btn: 0 },
-  { name: 'SCÈNE 3 · LE DUO',         kind: 'duo',      bars: 2 },
-  { name: 'SCÈNE 4 · LE SWING',       kind: 'offbeat',  bars: 2, btn: 0 },
-];
-
+// Un seul bouton (A). Mesures 1-4 : chaque temps. 5-6 : temps 2 & 4. 7-8 : les « et ».
 function buildChart() {
   const events = [];
-  let bar = 0;
-  for (const sc of SCENES) {
-    for (let b = 0; b < sc.bars; b++) {
-      const base = (bar + b) * 4;
-      if (sc.kind === 'every') {
-        for (let i = 0; i < 4; i++) events.push({ beat: base + i, btn: sc.btn });
-      } else if (sc.kind === 'backbeat') {
-        events.push({ beat: base + 1, btn: sc.btn });
-        events.push({ beat: base + 3, btn: sc.btn });
-      } else if (sc.kind === 'duo') {
-        for (let i = 0; i < 4; i++) events.push({ beat: base + i, btn: i % 2 });
-      } else if (sc.kind === 'offbeat') {
-        for (let i = 0; i < 4; i++) events.push({ beat: base + i + 0.5, btn: sc.btn });
-      }
+  for (let bar = 0; bar < Song.bars; bar++) {
+    const base = bar * 4;
+    if (bar < 4) {
+      for (let i = 0; i < 4; i++) events.push({ beat: base + i, btn: 0 });
+    } else if (bar < 6) {
+      events.push({ beat: base + 1, btn: 0 });
+      events.push({ beat: base + 3, btn: 0 });
+    } else {
+      for (let i = 0; i < 4; i++) events.push({ beat: base + i + 0.5, btn: 0 });
     }
-    bar += sc.bars;
   }
   return events.sort((a, b) => a.beat - b.beat);
 }
@@ -332,7 +319,9 @@ const Game = {
   maxCombo: 0,
   judgments: { perfect: 0, good: 0, miss: 0 },
   popups: [],
-  sceneBanner: 0, // timestamp d'apparition de la bannière de scène
+  catPose: 'idle',       // idle | hit | miss
+  catPoseT: 0,
+  drumFlash: 0,
   raf: null,
 
   PERFECT: 0.07,
@@ -346,12 +335,12 @@ const Game = {
     this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.judgments = { perfect: 0, good: 0, miss: 0 };
     this.popups = [];
+    this.catPose = 'idle';
     this.state = 'countdown';
     this.leadIn = 4 * spb;
     this.startTime = AudioEngine.now() + this.leadIn;
     this.chart.forEach(n => { n.time = this.startTime + n.beat * spb; });
     Music.schedule(this.startTime, spb);
-    this.sceneBanner = AudioEngine.now();
     updateHud();
     showOverlay(false);
     cancelAnimationFrame(this.raf);
@@ -361,53 +350,38 @@ const Game = {
   songTime() { return AudioEngine.now() - this.startTime; },
   spb() { return 60 / Song.bpm; },
 
-  currentScene() {
-    const beat = this.songTime() / this.spb();
-    let bar = 0;
-    for (const sc of SCENES) {
-      if (beat < (bar + sc.bars) * 4 || sc === SCENES[SCENES.length - 1]) return { ...sc, index: SCENES.indexOf(sc), startBeat: bar * 4 };
-      bar += sc.bars;
-    }
-    return { ...SCENES[0], index: 0, startBeat: 0 };
-  },
-
-  nextEvent(btn) {
-    const now = AudioEngine.now();
-    for (const n of this.chart) {
-      if (n.hit) continue;
-      if (btn !== undefined && n.btn !== btn) continue;
-      if (n.time - now > this.MISS) return n;
-    }
-    return null;
-  },
-
-  handleInput(btn) {
-    playPad(btn);
-    flashGameBtn(btn);
+  handleInput() {
+    playPad(0); // le chat frappe la grosse caisse
+    flashGameBtn();
     if (this.state !== 'playing') return;
     const now = AudioEngine.now();
     let best = null, bestDt = Infinity;
     for (const n of this.chart) {
-      if (n.btn !== btn || n.hit) continue;
+      if (n.hit) continue;
       const dt = Math.abs(n.time - now);
       if (dt < bestDt) { bestDt = dt; best = n; }
       if (n.time - now > this.MISS) break;
     }
     if (best && bestDt <= this.MISS) {
       best.hit = true;
+      this.drumFlash = now;
       if (bestDt <= this.PERFECT) this._judge('PERFECT', 300, '#2ee6d6');
       else if (bestDt <= this.GOOD) this._judge('GOOD', 100, '#ffd23c');
       else this._judge('±', 50, '#ff6b4a');
     } else {
       this._breakCombo();
+      this._setPose('miss');
     }
   },
+
+  _setPose(p) { this.catPose = p; this.catPoseT = AudioEngine.now(); },
 
   _judge(label, pts, color) {
     this.score += pts;
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     if (label === 'PERFECT') this.judgments.perfect++; else this.judgments.good++;
+    this._setPose('hit');
     this.popups.push({ text: label, color, t: AudioEngine.now() });
     updateHud();
   },
@@ -435,6 +409,7 @@ const Game = {
         n.hit = true;
         this.judgments.miss++;
         this._breakCombo();
+        this._setPose('miss');
         this.popups.push({ text: 'MISS', color: '#ff4d8d', t: now });
         updateHud();
       }
@@ -459,7 +434,7 @@ const Game = {
     document.getElementById('btn-restart').addEventListener('click', () => this.start());
   },
 
-  /* ---------- rendu des scènes ---------- */
+  /* ---------- rendu ---------- */
   _render() {
     const cv = document.getElementById('stage');
     const ctx = cv.getContext('2d');
@@ -468,34 +443,25 @@ const Game = {
     const spb = this.spb();
     const st = this.songTime();
     const beat = st / spb;
-    const scene = this.currentScene();
 
     ctx.fillStyle = '#0a0a10';
     ctx.fillRect(0, 0, W, H);
-
-    // décor : grille de fond
     ctx.strokeStyle = '#14141f';
     for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
     for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
-    // bannière de scène
-    if (now - this.sceneBanner < 2 && beat >= 0) {
-      ctx.globalAlpha = Math.min(1, (2 - (now - this.sceneBanner)) / 0.5);
-      ctx.fillStyle = '#ff9f1c';
-      ctx.font = '16px "Press Start 2P", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(scene.name, W / 2, 50);
-      ctx.globalAlpha = 1;
-    }
-    if (beat >= 0 && Math.floor(beat / 4) !== Math.floor((beat - 0.001) / 4)) this.sceneBanner = now;
+    const ground = H - 110;
+    // sol
+    ctx.strokeStyle = '#2a2a3a';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(40, ground + 60); ctx.lineTo(W - 40, ground + 60); ctx.stroke();
+    ctx.lineWidth = 1;
 
-    if (scene.kind === 'every' || scene.kind === 'offbeat') this._drawBounce(ctx, W, H, beat, scene.kind === 'offbeat' ? 0.5 : 0);
-    else if (scene.kind === 'backbeat') this._drawFlash(ctx, W, H, now);
-    else if (scene.kind === 'duo') this._drawDuo(ctx, W, H, now);
-
+    this._drawDrum(ctx, W, H, now, ground);
+    this._drawSticks(ctx, W, H, now, ground);
+    this._drawCat(ctx, W, H, beat, now, ground);
     this._drawTickStrip(ctx, W, H, beat);
 
-    // compte à rebours
     if (this.state === 'countdown') {
       const remaining = Math.ceil((this.startTime - now) / spb);
       ctx.fillStyle = '#ff9f1c';
@@ -512,106 +478,132 @@ const Game = {
       const age = now - p.t;
       ctx.globalAlpha = 1 - age / 0.7;
       ctx.fillStyle = p.color;
-      ctx.fillText(p.text, W / 2, 120 - i * 30 - age * 40);
+      ctx.fillText(p.text, W / 2, 90 - i * 30 - age * 40);
       ctx.globalAlpha = 1;
     });
   },
 
-  // boule qui tombe sur les temps (offset 0) ou sur les "et" (offset 0.5)
-  _drawBounce(ctx, W, H, beat, offset) {
-    const ground = H - 110;
-    const phase = (((beat - offset) % 1) + 1) % 1;
-    const h = Math.sin(Math.PI * phase) * 220;
-    const x = W / 2, y = ground - h;
-    // sol
-    ctx.strokeStyle = '#2a2a3a';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(60, ground + 20); ctx.lineTo(W - 60, ground + 20); ctx.stroke();
+  // grosse caisse avec le logo
+  _drawDrum(ctx, W, H, now, ground) {
+    const cx = W * 0.68, cy = ground + 10, r = 55;
+    const flash = Math.max(0, 1 - (now - this.drumFlash) / 0.15);
+    ctx.fillStyle = flash > 0 ? '#5a3a1a' : '#241a30';
+    ctx.strokeStyle = flash > 0 ? '#ffd23c' : '#ff9f1c';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.lineWidth = 1;
-    // ombre
-    ctx.fillStyle = 'rgba(0,0,0,.5)';
-    ctx.beginPath(); ctx.ellipse(x, ground + 20, 40 - h / 10, 8, 0, 0, Math.PI * 2); ctx.fill();
-    // personnage
-    ctx.fillStyle = '#ff9f1c';
-    ctx.shadowColor = '#ff9f1c'; ctx.shadowBlur = 16;
-    ctx.fillRect(x - 30, y - 30, 60, 60);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#111';
-    ctx.fillRect(x - 18, y - 12, 12, 12);
-    ctx.fillRect(x + 6, y - 12, 12, 12);
-    // indication d'appui quand la boule va toucher le sol
-    if (phase > 0.75) {
+    ctx.fillStyle = flash > 0 ? '#ffd23c' : '#ff9f1c';
+    ctx.font = '9px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('RYTHM', cx, cy - 4);
+    ctx.fillText('//BOX', cx, cy + 10);
+    // anneau de pulsation au temps fort
+    if (beat >= 0) {
+      const frac = (beat % 1 + 1) % 1;
+      ctx.strokeStyle = `rgba(255,159,28,${0.5 * (1 - frac)})`;
+      ctx.beginPath(); ctx.arc(cx, cy, r + 8 + frac * 18, 0, Math.PI * 2); ctx.stroke();
+    }
+  },
+
+  // baguettes qui arrivent sur le tambour, une par événement à venir
+  _drawSticks(ctx, W, H, now, ground) {
+    const targetX = W * 0.68 - 55, targetY = ground - 20;
+    const travel = 2 * this.spb();
+    for (const n of this.chart) {
+      if (n.hit) continue;
+      const dt = n.time - now;
+      if (dt > travel || dt < -0.1) continue;
+      const p = Math.max(0, 1 - dt / travel); // 0 = loin, 1 = sur le tambour
+      const x = W + 40 - p * (W + 40 - targetX);
+      const y = targetY - 120 - Math.sin(p * Math.PI) * 60;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.6 + p * 0.6);
+      ctx.fillStyle = p > 0.9 ? '#ffd23c' : '#c9a06a';
+      ctx.fillRect(-22, -4, 40, 8);
+      ctx.fillStyle = '#8a6a42';
+      ctx.beginPath(); ctx.arc(20, 0, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    // indication
+    const next = this.chart.find(n => !n.hit && n.time - now > -0.2);
+    if (next && next.time - now < 0.6 && next.time - now > -0.2) {
       ctx.fillStyle = '#2ee6d6';
       ctx.font = 'bold 26px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('A !', x, y - 50);
+      ctx.fillText('A !', W * 0.68, ground - 100);
     }
   },
 
-  // anneau qui se resserre sur une cible : appuie quand il coincide
-  _drawFlash(ctx, W, H, now) {
-    const cx = W / 2, cy = H / 2 - 20;
-    const target = 60;
-    const next = this.nextEvent(0);
-    ctx.strokeStyle = '#2ee6d6';
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(cx, cy, target, 0, Math.PI * 2); ctx.stroke();
-    ctx.lineWidth = 1;
-    if (next) {
-      const dt = next.time - now;
-      const travel = 2 * this.spb();
-      const r = target + Math.max(0, dt / travel) * 280;
-      ctx.strokeStyle = '#ffd23c';
-      ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-      ctx.lineWidth = 1;
-      if (Math.abs(dt) < 0.08) {
-        ctx.fillStyle = 'rgba(255,210,60,.35)';
-        ctx.beginPath(); ctx.arc(cx, cy, target, 0, Math.PI * 2); ctx.fill();
-      }
-      if (dt < 0.5 && dt > -0.2) {
-        ctx.fillStyle = '#2ee6d6';
-        ctx.font = 'bold 26px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('A !', cx, cy - target - 30);
-      }
-    }
-  },
+  // pixel-cat orange inspiré du Chat Mistral
+  _drawCat(ctx, W, H, beat, now, ground) {
+    const bob = beat >= 0 ? Math.sin(beat * Math.PI * 2) * 3 : 0;
+    const poseAge = now - this.catPoseT;
+    const pose = poseAge > 0.45 ? 'idle' : this.catPose;
+    const squash = pose === 'hit' ? 1 - Math.min(1, poseAge / 0.12) * 0.25 : 1;
+    const x = W * 0.3, y = ground + 58 + bob;
+    const s = 1.6; // échelle pixel
 
-  // deux plots : A à gauche, S à droite, flèche au-dessus de celui visé
-  _drawDuo(ctx, W, H, now) {
-    const y = H / 2 + 30;
-    const xs = [W / 3, (2 * W) / 3];
-    const labels = ['A', 'S'];
-    const colors = ['#ff9f1c', '#ff4d8d'];
-    xs.forEach((x, i) => {
-      ctx.fillStyle = '#1c1c2a';
-      ctx.strokeStyle = colors[i];
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(x, y, 45, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.lineWidth = 1;
-      ctx.fillStyle = colors[i];
-      ctx.font = 'bold 24px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(labels[i], x, y + 8);
-    });
-    const next = this.nextEvent();
-    if (next) {
-      const dt = next.time - now;
-      const x = xs[next.btn];
-      const s = 1 + Math.max(0, 1 - Math.abs(dt) / (0.5 * this.spb())) * 0.4;
-      ctx.fillStyle = colors[next.btn];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s * (2 - squash) / 2 + 0.5, s * squash);
+    const ORANGE = '#ff9f1c', DARK = '#e07f00';
+    // queue
+    ctx.fillStyle = ORANGE;
+    ctx.fillRect(26, -34, 14, 8);
+    ctx.fillRect(36, -42, 8, 12);
+    // pattes
+    ctx.fillStyle = DARK;
+    ctx.fillRect(-14, -10, 10, 10);
+    ctx.fillRect(6, -10, 10, 10);
+    // corps
+    ctx.fillStyle = ORANGE;
+    ctx.fillRect(-20, -34, 42, 26);
+    // tête
+    ctx.fillRect(-16, -62, 34, 28);
+    // oreilles
+    ctx.beginPath(); ctx.moveTo(-16, -62); ctx.lineTo(-12, -74); ctx.lineTo(-4, -62); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(4, -62); ctx.lineTo(12, -74); ctx.lineTo(18, -62); ctx.closePath(); ctx.fill();
+    // yeux
+    if (pose === 'miss') {
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
+      for (const ex of [-8, 8]) {
+        ctx.beginPath();
+        ctx.moveTo(ex - 4, -54); ctx.lineTo(ex + 4, -46);
+        ctx.moveTo(ex + 4, -54); ctx.lineTo(ex - 4, -46);
+        ctx.stroke();
+      }
+      // goutte de sueur
+      ctx.fillStyle = '#4ac8ff';
+      ctx.beginPath(); ctx.arc(24, -58, 3, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(-12, -56, 8, 8);
+      ctx.fillRect(4, -56, 8, 8);
+      ctx.fillStyle = '#111';
+      ctx.fillRect(-9, -54, 3, 4);
+      ctx.fillRect(7, -54, 3, 4);
+      // sourire
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(1, -46, 6, 0.2, Math.PI - 0.2); ctx.stroke();
+    }
+    // bras qui frappe
+    ctx.fillStyle = ORANGE;
+    if (pose === 'hit') {
       ctx.save();
-      ctx.translate(x, y - 80);
-      ctx.scale(s, s);
-      ctx.beginPath();
-      ctx.moveTo(0, 20); ctx.lineTo(-18, -6); ctx.lineTo(18, -6);
-      ctx.closePath(); ctx.fill();
+      ctx.rotate(-1.2);
+      ctx.fillRect(14, -52, 18, 8);
       ctx.restore();
+      // baguette en main
+      ctx.strokeStyle = '#c9a06a'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(28, -56); ctx.lineTo(44, -70); ctx.stroke();
+    } else {
+      ctx.fillRect(14, -34, 14, 8);
     }
+    ctx.restore();
   },
 
-  // bande de temps en bas : les événements à venir comme repères
+  // bande de temps en bas
   _drawTickStrip(ctx, W, H, beat) {
     const y = H - 28;
     const from = Math.floor(beat) - 1, to = from + 5;
@@ -625,10 +617,9 @@ const Game = {
     }
     for (const n of this.chart) {
       if (n.hit || n.beat < from || n.beat > to) continue;
-      ctx.fillStyle = n.btn === 0 ? '#ff9f1c' : '#ff4d8d';
+      ctx.fillStyle = '#ff9f1c';
       ctx.beginPath(); ctx.arc(x(n.beat), y, 6, 0, Math.PI * 2); ctx.fill();
     }
-    // curseur "maintenant"
     if (beat >= from && beat <= to) {
       ctx.strokeStyle = '#fff';
       ctx.beginPath(); ctx.moveTo(x(beat), y - 9); ctx.lineTo(x(beat), y + 9); ctx.stroke();
@@ -652,7 +643,7 @@ function showOverlay(show, html) {
 /* ================= INPUT GLOBAL ================= */
 function handlePadInput(i) {
   if (gameMode) {
-    if (i < 2) Game.handleInput(i);
+    if (i === 0) Game.handleInput();
     else playPad(i);
   } else {
     playPad(i);
@@ -664,15 +655,13 @@ document.addEventListener('keydown', e => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
   if (gameMode) {
-    if (k === 'a' || k === ' ') { e.preventDefault(); Game.handleInput(0); }
-    else if (k === 's') Game.handleInput(1);
+    if (k === 'a' || k === ' ') { e.preventDefault(); Game.handleInput(); }
   } else if (k in STUDIO_KEYS) {
     handlePadInput(STUDIO_KEYS[k]);
   }
 });
 
-document.getElementById('gbtn1').addEventListener('pointerdown', e => { e.preventDefault(); if (gameMode) Game.handleInput(0); });
-document.getElementById('gbtn2').addEventListener('pointerdown', e => { e.preventDefault(); if (gameMode) Game.handleInput(1); });
+document.getElementById('gbtn1').addEventListener('pointerdown', e => { e.preventDefault(); if (gameMode) Game.handleInput(); });
 
 /* ================= MODE SWITCH ================= */
 let gameMode = false;
@@ -686,8 +675,8 @@ function setMode(game) {
 }
 function defaultOverlayHtml() {
   return `
-    <h2>NÉON MINUIT</h2>
-    <p>Des mini-scènes défilent : appuie sur <b>A</b> (ou <b>ESPACE</b>) et <b>S</b> au bon moment, quand l'action atteint son point culminant.</p>
+    <h2>LE CHAT BATTEUR</h2>
+    <p>Le chat attend derrière sa batterie. Quand une baguette atteint le tambour, appuie sur <b>A</b> (ou <b>ESPACE</b>) pile sur le temps !</p>
     <button id="btn-start" class="big-btn">▶ LANCER</button>
   `;
 }
