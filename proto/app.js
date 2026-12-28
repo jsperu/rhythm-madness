@@ -457,7 +457,7 @@ const Game = {
     ctx.beginPath(); ctx.moveTo(40, ground + 60); ctx.lineTo(W - 40, ground + 60); ctx.stroke();
     ctx.lineWidth = 1;
 
-    this._drawDrum(ctx, W, H, now, ground);
+    this._drawDrum(ctx, W, H, now, ground, beat);
     this._drawSticks(ctx, W, H, now, ground);
     this._drawCat(ctx, W, H, beat, now, ground);
     this._drawTickStrip(ctx, W, H, beat);
@@ -484,7 +484,7 @@ const Game = {
   },
 
   // grosse caisse avec le logo
-  _drawDrum(ctx, W, H, now, ground) {
+  _drawDrum(ctx, W, H, now, ground, beat) {
     const cx = W * 0.68, cy = ground + 10, r = 55;
     const flash = Math.max(0, 1 - (now - this.drumFlash) / 0.15);
     ctx.fillStyle = flash > 0 ? '#5a3a1a' : '#241a30';
