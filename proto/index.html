@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RYTHM//BOX — proto</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="scanlines"></div>
+<header>
+  <h1 class="logo">RYTHM<span>//</span>BOX</h1>
+  <nav class="mode-switch">
+    <button id="btn-studio" class="mode-btn active">STUDIO</button>
+    <button id="btn-game" class="mode-btn">JEU</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ STUDIO ============ -->
+  <section id="studio" class="panel">
+    <div class="transport">
+      <button id="btn-play" class="transport-btn">▶ PLAY</button>
+      <button id="btn-clear" class="transport-btn ghost">CLEAR</button>
+      <label class="tempo">TEMPO <input type="range" id="tempo" min="70" max="160" value="104"> <span id="tempo-val">104</span> BPM</label>
+    </div>
+    <div id="sequencer" class="sequencer"></div>
+  </section>
+
+  <!-- ============ GAME ============ -->
+  <section id="game" class="panel hidden">
+    <div class="game-top">
+      <div class="song-title">▶ <b>NÉON MINUIT</b> — niveau 1</div>
+      <div id="hud" class="hud">SCORE <b id="score">0</b> · COMBO <b id="combo">0</b></div>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="highway" width="800" height="480"></canvas>
+      <div id="game-overlay" class="game-overlay">
+        <div class="overlay-card">
+          <h2 id="overlay-title">NÉON MINUIT</h2>
+          <p id="overlay-text">Appuie sur les pads (ou les touches <b>A S D F G H J K</b>) quand une note atteint la ligne.</p>
+          <button id="btn-start" class="big-btn">▶ LANCER</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PADS (commun) ============ -->
+  <section class="pads" id="pads"></section>
+  <footer class="hint">Pads : clic souris ou clavier <b>A&nbsp;S&nbsp;D&nbsp;F&nbsp;G&nbsp;H&nbsp;J&nbsp;K</b></footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
