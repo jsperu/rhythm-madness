@@ -81,7 +81,7 @@ function playPad(i, when = 0) {
 
 /* ================= SEQUENCER (STUDIO) ================= */
 const Sequencer = {
-  steps: [],       // steps[pad][16]
+  steps: [],
   bpm: 104,
   playing: false,
   current: 0,
@@ -89,11 +89,10 @@ const Sequencer = {
   timer: null,
 
   init() {
-    // pattern par défaut façon classique
     const def = {
-      0: [0, 4, 8, 12],        // kick 4-on-floor
-      1: [4, 12],              // snare 2 & 4
-      3: [0, 2, 4, 6, 8, 10, 12, 14], // hihat 8th
+      0: [0, 4, 8, 12],
+      1: [4, 12],
+      3: [0, 2, 4, 6, 8, 10, 12, 14],
     };
     this.steps = PADS.map((_, p) => Array.from({ length: 16 }, (_, s) => !!(def[p] || []).includes(s)));
   },
@@ -119,7 +118,7 @@ const Sequencer = {
   },
 
   _schedule() {
-    const spb = 60 / this.bpm / 4; // 16e de note
+    const spb = 60 / this.bpm / 4;
     while (this.nextTime < AudioEngine.now() + 0.12) {
       const step = this.current;
       PADS.forEach((pad, p) => { if (this.steps[p][step]) pad.play(this.nextTime); });
@@ -154,6 +153,13 @@ function flashPad(i) {
   setTimeout(() => el.classList.remove('hit'), 90);
 }
 
+function flashGameBtn(btn) {
+  const el = document.getElementById(btn === 0 ? 'gbtn1' : 'gbtn2');
+  if (!el) return;
+  el.classList.add('pressed');
+  setTimeout(() => el.classList.remove('pressed'), 90);
+}
+
 function buildPads() {
   const wrap = document.getElementById('pads');
   PADS.forEach((pad, i) => {
@@ -185,33 +191,38 @@ function renderSequencer() {
   });
 }
 
-/* ================= MODE JEU ================= */
-const Song = {
-  title: 'NÉON MINUIT',
-  bpm: 104,
-  bars: 8,
-  // chart générée : [beat, pad]
-  build() {
-    const notes = [];
-    const K = 0, S = 1, C = 2, H = 3, O = 4, T = 6;
-    const add = (beat, pad) => notes.push({ beat, pad });
-    for (let bar = 0; bar < this.bars; bar++) {
-      const b = bar * 4;
-      // kick
-      if (bar < 4) { add(b, K); add(b + 2, K); }
-      else { add(b, K); add(b + 1.5, K); add(b + 2, K); add(b + 3.5, K); }
-      // snare / clap sur 2 et 4
-      add(b + 1, bar >= 4 ? C : S);
-      add(b + 3, bar >= 4 ? C : S);
-      // hihat 8ths, open hat en fin de mesure
-      for (let e = 0; e < 8; e++) add(b + e * 0.5, H);
-      add(b + 3.5, O);
-      // fills sur les 2 dernières mesures
-      if (bar >= 6) { add(b + 2.5, T); add(b + 3, T); }
+/* ================= MODE JEU : MINI-SCÈNES ================= */
+const Song = { title: 'NÉON MINUIT', bpm: 104, bars: 8 };
+
+// Chaque scène dure 2 mesures. kind: every | backbeat | duo | offbeat
+const SCENES = [
+  { name: 'SCÈNE 1 · LE BONDISSANT',  kind: 'every',    bars: 2, btn: 0 },
+  { name: 'SCÈNE 2 · LE CLIGNOTANT',  kind: 'backbeat', bars: 2, btn: 0 },
+  { name: 'SCÈNE 3 · LE DUO',         kind: 'duo',      bars: 2 },
+  { name: 'SCÈNE 4 · LE SWING',       kind: 'offbeat',  bars: 2, btn: 0 },
+];
+
+function buildChart() {
+  const events = [];
+  let bar = 0;
+  for (const sc of SCENES) {
+    for (let b = 0; b < sc.bars; b++) {
+      const base = (bar + b) * 4;
+      if (sc.kind === 'every') {
+        for (let i = 0; i < 4; i++) events.push({ beat: base + i, btn: sc.btn });
+      } else if (sc.kind === 'backbeat') {
+        events.push({ beat: base + 1, btn: sc.btn });
+        events.push({ beat: base + 3, btn: sc.btn });
+      } else if (sc.kind === 'duo') {
+        for (let i = 0; i < 4; i++) events.push({ beat: base + i, btn: i % 2 });
+      } else if (sc.kind === 'offbeat') {
+        for (let i = 0; i < 4; i++) events.push({ beat: base + i + 0.5, btn: sc.btn });
+      }
     }
-    return notes.sort((a, b) => a.beat - b.beat);
-  },
-};
+    bar += sc.bars;
+  }
+  return events.sort((a, b) => a.beat - b.beat);
+}
 
 const Game = {
   state: 'idle', // idle | countdown | playing | done
@@ -223,6 +234,7 @@ const Game = {
   maxCombo: 0,
   judgments: { perfect: 0, good: 0, miss: 0 },
   popups: [],
+  sceneBanner: 0, // timestamp d'apparition de la bannière de scène
   raf: null,
 
   PERFECT: 0.07,
@@ -231,35 +243,53 @@ const Game = {
 
   start() {
     AudioEngine.resume();
-    this.chart = Song.build().map(n => ({
-      ...n,
-      time: 0, // rempli au start
-      hit: false,
-    }));
+    const spb = 60 / Song.bpm;
+    this.chart = buildChart().map(n => ({ ...n, time: 0, hit: false }));
     this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.judgments = { perfect: 0, good: 0, miss: 0 };
     this.popups = [];
     this.state = 'countdown';
-    this.leadIn = 4 * (60 / Song.bpm); // 4 temps d'intro
+    this.leadIn = 4 * spb;
     this.startTime = AudioEngine.now() + this.leadIn;
-    const spb = 60 / Song.bpm;
     this.chart.forEach(n => { n.time = this.startTime + n.beat * spb; });
+    this.sceneBanner = AudioEngine.now();
     updateHud();
     showOverlay(false);
+    cancelAnimationFrame(this.raf);
     this._loop();
   },
 
   songTime() { return AudioEngine.now() - this.startTime; },
+  spb() { return 60 / Song.bpm; },
 
-  handleInput(pad) {
-    if (this.state !== 'playing' && this.state !== 'countdown') { playPad(pad); return; }
-    playPad(pad);
+  currentScene() {
+    const beat = this.songTime() / this.spb();
+    let bar = 0;
+    for (const sc of SCENES) {
+      if (beat < (bar + sc.bars) * 4 || sc === SCENES[SCENES.length - 1]) return { ...sc, index: SCENES.indexOf(sc), startBeat: bar * 4 };
+      bar += sc.bars;
+    }
+    return { ...SCENES[0], index: 0, startBeat: 0 };
+  },
+
+  nextEvent(btn) {
+    const now = AudioEngine.now();
+    for (const n of this.chart) {
+      if (n.hit) continue;
+      if (btn !== undefined && n.btn !== btn) continue;
+      if (n.time - now > this.MISS) return n;
+    }
+    return null;
+  },
+
+  handleInput(btn) {
+    playPad(btn);
+    flashGameBtn(btn);
     if (this.state !== 'playing') return;
     const now = AudioEngine.now();
-    // note la plus proche dans cette lane
     let best = null, bestDt = Infinity;
     for (const n of this.chart) {
-      if (n.pad !== pad || n.hit) continue;
+      if (n.btn !== btn || n.hit) continue;
       const dt = Math.abs(n.time - now);
       if (dt < bestDt) { bestDt = dt; best = n; }
       if (n.time - now > this.MISS) break;
@@ -268,7 +298,7 @@ const Game = {
       best.hit = true;
       if (bestDt <= this.PERFECT) this._judge('PERFECT', 300, '#2ee6d6');
       else if (bestDt <= this.GOOD) this._judge('GOOD', 100, '#ffd23c');
-      else this._judge('LATE/EARLY', 50, '#ff6b4a');
+      else this._judge('±', 50, '#ff6b4a');
     } else {
       this._breakCombo();
     }
@@ -278,21 +308,15 @@ const Game = {
     this.score += pts;
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    if (label === 'PERFECT') this.judgments.perfect++;
-    else this.judgments.good++;
-    this.popups.push({ text: label, color, t: AudioEngine.now(), pad: null });
+    if (label === 'PERFECT') this.judgments.perfect++; else this.judgments.good++;
+    this.popups.push({ text: label, color, t: AudioEngine.now() });
     updateHud();
   },
 
-  _breakCombo() {
-    this.combo = 0;
-    updateHud();
-  },
+  _breakCombo() { this.combo = 0; updateHud(); },
 
   _loop() {
-    if (this.state === 'countdown' && AudioEngine.now() >= this.startTime) {
-      this.state = 'playing';
-    }
+    if (this.state === 'countdown' && AudioEngine.now() >= this.startTime) this.state = 'playing';
     if (this.state === 'playing' || this.state === 'countdown') {
       this._checkMisses();
       this._render();
@@ -336,54 +360,41 @@ const Game = {
     document.getElementById('btn-restart').addEventListener('click', () => this.start());
   },
 
+  /* ---------- rendu des scènes ---------- */
   _render() {
-    const cv = document.getElementById('highway');
+    const cv = document.getElementById('stage');
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height;
-    const lanes = PADS.length;
-    const laneW = W / lanes;
-    const hitY = H - 70;
-    const travel = 2.0; // secondes de visibilité avant la ligne
-    const speed = (hitY - 30) / travel;
     const now = AudioEngine.now();
+    const spb = this.spb();
+    const st = this.songTime();
+    const beat = st / spb;
+    const scene = this.currentScene();
 
     ctx.fillStyle = '#0a0a10';
     ctx.fillRect(0, 0, W, H);
 
-    // lignes de voies
-    for (let i = 0; i <= lanes; i++) {
-      ctx.strokeStyle = '#1e1e2e';
-      ctx.beginPath(); ctx.moveTo(i * laneW, 0); ctx.lineTo(i * laneW, H); ctx.stroke();
-    }
-    // ligne de hit
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(0, hitY); ctx.lineTo(W, hitY); ctx.stroke();
-    ctx.lineWidth = 1;
+    // décor : grille de fond
+    ctx.strokeStyle = '#14141f';
+    for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
-    // pulsation de la mesure
-    const spb = 60 / Song.bpm;
-    const st = this.songTime();
-    if (st >= 0) {
-      const beatFrac = (st % spb) / spb;
-      ctx.fillStyle = `rgba(255,255,255,${0.05 * (1 - beatFrac)})`;
-      ctx.fillRect(0, hitY - 4, W, 8);
+    // bannière de scène
+    if (now - this.sceneBanner < 2 && beat >= 0) {
+      ctx.globalAlpha = Math.min(1, (2 - (now - this.sceneBanner)) / 0.5);
+      ctx.fillStyle = '#ff9f1c';
+      ctx.font = '16px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(scene.name, W / 2, 50);
+      ctx.globalAlpha = 1;
     }
+    if (beat >= 0 && Math.floor(beat / 4) !== Math.floor((beat - 0.001) / 4)) this.sceneBanner = now;
 
-    // notes
-    for (const n of this.chart) {
-      if (n.hit) continue;
-      const dt = n.time - now;
-      if (dt > travel || dt < -this.MISS) continue;
-      const x = n.pad * laneW + laneW / 2;
-      const y = hitY - dt * speed;
-      ctx.fillStyle = PADS[n.pad].color;
-      ctx.shadowColor = PADS[n.pad].color;
-      ctx.shadowBlur = 12;
-      const w = laneW * 0.7, h = 18;
-      ctx.fillRect(x - w / 2, y - h / 2, w, h);
-      ctx.shadowBlur = 0;
-    }
+    if (scene.kind === 'every' || scene.kind === 'offbeat') this._drawBounce(ctx, W, H, beat, scene.kind === 'offbeat' ? 0.5 : 0);
+    else if (scene.kind === 'backbeat') this._drawFlash(ctx, W, H, now);
+    else if (scene.kind === 'duo') this._drawDuo(ctx, W, H, now);
+
+    this._drawTickStrip(ctx, W, H, beat);
 
     // compte à rebours
     if (this.state === 'countdown') {
@@ -391,7 +402,7 @@ const Game = {
       ctx.fillStyle = '#ff9f1c';
       ctx.font = '40px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(remaining > 0 ? remaining : 'GO!', W / 2, H / 2 - 40);
+      ctx.fillText(remaining > 0 ? remaining : 'GO!', W / 2, H / 2 - 60);
     }
 
     // popups
@@ -402,9 +413,127 @@ const Game = {
       const age = now - p.t;
       ctx.globalAlpha = 1 - age / 0.7;
       ctx.fillStyle = p.color;
-      ctx.fillText(p.text, W / 2, 90 - i * 30 - age * 40);
+      ctx.fillText(p.text, W / 2, 120 - i * 30 - age * 40);
       ctx.globalAlpha = 1;
     });
+  },
+
+  // boule qui tombe sur les temps (offset 0) ou sur les "et" (offset 0.5)
+  _drawBounce(ctx, W, H, beat, offset) {
+    const ground = H - 110;
+    const phase = (((beat - offset) % 1) + 1) % 1;
+    const h = Math.sin(Math.PI * phase) * 220;
+    const x = W / 2, y = ground - h;
+    // sol
+    ctx.strokeStyle = '#2a2a3a';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(60, ground + 20); ctx.lineTo(W - 60, ground + 20); ctx.stroke();
+    ctx.lineWidth = 1;
+    // ombre
+    ctx.fillStyle = 'rgba(0,0,0,.5)';
+    ctx.beginPath(); ctx.ellipse(x, ground + 20, 40 - h / 10, 8, 0, 0, Math.PI * 2); ctx.fill();
+    // personnage
+    ctx.fillStyle = '#ff9f1c';
+    ctx.shadowColor = '#ff9f1c'; ctx.shadowBlur = 16;
+    ctx.fillRect(x - 30, y - 30, 60, 60);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#111';
+    ctx.fillRect(x - 18, y - 12, 12, 12);
+    ctx.fillRect(x + 6, y - 12, 12, 12);
+    // indication d'appui quand la boule va toucher le sol
+    if (phase > 0.75) {
+      ctx.fillStyle = '#2ee6d6';
+      ctx.font = 'bold 26px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('A !', x, y - 50);
+    }
+  },
+
+  // anneau qui se resserre sur une cible : appuie quand il coincide
+  _drawFlash(ctx, W, H, now) {
+    const cx = W / 2, cy = H / 2 - 20;
+    const target = 60;
+    const next = this.nextEvent(0);
+    ctx.strokeStyle = '#2ee6d6';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(cx, cy, target, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1;
+    if (next) {
+      const dt = next.time - now;
+      const travel = 2 * this.spb();
+      const r = target + Math.max(0, dt / travel) * 280;
+      ctx.strokeStyle = '#ffd23c';
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 1;
+      if (Math.abs(dt) < 0.08) {
+        ctx.fillStyle = 'rgba(255,210,60,.35)';
+        ctx.beginPath(); ctx.arc(cx, cy, target, 0, Math.PI * 2); ctx.fill();
+      }
+      if (dt < 0.5 && dt > -0.2) {
+        ctx.fillStyle = '#2ee6d6';
+        ctx.font = 'bold 26px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('A !', cx, cy - target - 30);
+      }
+    }
+  },
+
+  // deux plots : A à gauche, S à droite, flèche au-dessus de celui visé
+  _drawDuo(ctx, W, H, now) {
+    const y = H / 2 + 30;
+    const xs = [W / 3, (2 * W) / 3];
+    const labels = ['A', 'S'];
+    const colors = ['#ff9f1c', '#ff4d8d'];
+    xs.forEach((x, i) => {
+      ctx.fillStyle = '#1c1c2a';
+      ctx.strokeStyle = colors[i];
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, y, 45, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.fillStyle = colors[i];
+      ctx.font = 'bold 24px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(labels[i], x, y + 8);
+    });
+    const next = this.nextEvent();
+    if (next) {
+      const dt = next.time - now;
+      const x = xs[next.btn];
+      const s = 1 + Math.max(0, 1 - Math.abs(dt) / (0.5 * this.spb())) * 0.4;
+      ctx.fillStyle = colors[next.btn];
+      ctx.save();
+      ctx.translate(x, y - 80);
+      ctx.scale(s, s);
+      ctx.beginPath();
+      ctx.moveTo(0, 20); ctx.lineTo(-18, -6); ctx.lineTo(18, -6);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  },
+
+  // bande de temps en bas : les événements à venir comme repères
+  _drawTickStrip(ctx, W, H, beat) {
+    const y = H - 28;
+    const from = Math.floor(beat) - 1, to = from + 5;
+    const x = b => ((b - from) / (to - from)) * (W - 120) + 60;
+    ctx.strokeStyle = '#2a2a3a';
+    ctx.beginPath(); ctx.moveTo(60, y); ctx.lineTo(W - 60, y); ctx.stroke();
+    for (let b = from; b <= to; b++) {
+      if (b % 1 !== 0) continue;
+      ctx.strokeStyle = '#3a3a52';
+      ctx.beginPath(); ctx.moveTo(x(b), y - 5); ctx.lineTo(x(b), y + 5); ctx.stroke();
+    }
+    for (const n of this.chart) {
+      if (n.hit || n.beat < from || n.beat > to) continue;
+      ctx.fillStyle = n.btn === 0 ? '#ff9f1c' : '#ff4d8d';
+      ctx.beginPath(); ctx.arc(x(n.beat), y, 6, 0, Math.PI * 2); ctx.fill();
+    }
+    // curseur "maintenant"
+    if (beat >= from && beat <= to) {
+      ctx.strokeStyle = '#fff';
+      ctx.beginPath(); ctx.moveTo(x(beat), y - 9); ctx.lineTo(x(beat), y + 9); ctx.stroke();
+    }
   },
 };
 
@@ -423,15 +552,28 @@ function showOverlay(show, html) {
 
 /* ================= INPUT GLOBAL ================= */
 function handlePadInput(i) {
-  if (gameMode) Game.handleInput(i);
-  else playPad(i);
+  if (gameMode) {
+    if (i < 2) Game.handleInput(i);
+    else playPad(i);
+  } else {
+    playPad(i);
+  }
 }
 
-const KEYMAP = { a: 0, s: 1, d: 2, f: 3, g: 4, h: 5, j: 6, k: 7 };
+const STUDIO_KEYS = { a: 0, s: 1, d: 2, f: 3, g: 4, h: 5, j: 6, k: 7 };
 document.addEventListener('keydown', e => {
-  const i = KEYMAP[e.key.toLowerCase()];
-  if (i !== undefined && !e.repeat) handlePadInput(i);
+  if (e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (gameMode) {
+    if (k === 'a' || k === ' ') { e.preventDefault(); Game.handleInput(0); }
+    else if (k === 's') Game.handleInput(1);
+  } else if (k in STUDIO_KEYS) {
+    handlePadInput(STUDIO_KEYS[k]);
+  }
 });
+
+document.getElementById('gbtn1').addEventListener('pointerdown', e => { e.preventDefault(); if (gameMode) Game.handleInput(0); });
+document.getElementById('gbtn2').addEventListener('pointerdown', e => { e.preventDefault(); if (gameMode) Game.handleInput(1); });
 
 /* ================= MODE SWITCH ================= */
 let gameMode = false;
@@ -446,7 +588,7 @@ function setMode(game) {
 function defaultOverlayHtml() {
   return `
     <h2>NÉON MINUIT</h2>
-    <p>Appuie sur les pads (ou les touches <b>A S D F G H J K</b>) quand une note atteint la ligne blanche.</p>
+    <p>Des mini-scènes défilent : appuie sur <b>A</b> (ou <b>ESPACE</b>) et <b>S</b> au bon moment, quand l'action atteint son point culminant.</p>
     <button id="btn-start" class="big-btn">▶ LANCER</button>
   `;
 }
